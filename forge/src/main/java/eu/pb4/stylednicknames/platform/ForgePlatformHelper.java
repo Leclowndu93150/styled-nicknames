@@ -53,6 +53,10 @@ public class ForgePlatformHelper implements IPlatformHelper {
     public void sendToTrackingClients(S2CModPacket msg, Entity entity) {
         PacketHandlerForge.INSTANCE.send(PacketDistributor.TRACKING_ENTITY.with(() -> entity),msg);
     }
+    
+    public void sendToAllClients(S2CModPacket msg) {
+        PacketHandlerForge.INSTANCE.send(PacketDistributor.ALL.noArg(), msg);
+    }
 
     int i;
 

@@ -5,12 +5,18 @@ import eu.pb4.placeholders.api.Placeholders;
 import eu.pb4.stylednicknames.command.StyledNicknameCommands;
 import eu.pb4.stylednicknames.config.Config;
 import eu.pb4.stylednicknames.config.ConfigManager;
+import eu.pb4.stylednicknames.network.ClientNicknameHandler;
+import eu.pb4.stylednicknames.network.NicknameUpdatePacket;
 import eu.pb4.stylednicknames.network.PacketHandler;
 import eu.pb4.stylednicknames.platform.Services;
+import net.minecraft.client.renderer.entity.EntityRenderer;
+import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.entity.player.Player;
+import eu.pb4.stylednicknames.network.client.S2CSyncPersistantDataPacket;
 import net.minecraftforge.client.event.RenderNameTagEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.RegisterCommandsEvent;
@@ -55,19 +61,71 @@ public class StyledNicknamesForge {
 			}
 		});
 
-		if (FMLEnvironment.dist.isClient() && Services.PLATFORM.isDevelopmentEnvironment()) {
-			MinecraftForge.EVENT_BUS.addListener(Client::forceNameTag);
+		if (FMLEnvironment.dist.isClient()) {
+			MinecraftForge.EVENT_BUS.addListener(Client::onRenderNameTag);
+			if (Services.PLATFORM.isDevelopmentEnvironment()) {
+				MinecraftForge.EVENT_BUS.addListener(Client::forceNameTag);
+			}
 		}
 	}
 
 	void playerLogin(PlayerEvent.PlayerLoggedInEvent event) {
 		ServerPlayer player = (ServerPlayer) event.getEntity();
 		NickUtils.loadNicknameData(player);
+
+		for (ServerPlayer otherPlayer : player.server.getPlayerList().getPlayers()) {
+			Component otherNickname = NickUtils.getStyledNickname(otherPlayer);
+			if (otherNickname != null) {
+				NicknameUpdatePacket packet =
+					new NicknameUpdatePacket(otherPlayer.getUUID(), otherNickname);
+				PacketHandlerForge.sendToClient(packet, player);
+			}
+		}
+
+		Component playerNickname = NickUtils.getStyledNickname(player);
+		if (playerNickname != null) {
+			NicknameUpdatePacket packet =
+				new NicknameUpdatePacket(player.getUUID(), playerNickname);
+			for (ServerPlayer otherPlayer : player.server.getPlayerList().getPlayers()) {
+				if (otherPlayer != player) {
+					PacketHandlerForge.sendToClient(packet, otherPlayer);
+				}
+			}
+		}
+
+		if (!ConfigManager.getConfig().configData.serverSideOnly) {
+			for (ServerPlayer otherPlayer : player.server.getPlayerList().getPlayers()) {
+				CompoundTag otherData = otherPlayer.getPersistentData();
+				if (otherData.contains(Player.PERSISTED_NBT_TAG)) {
+					Services.PLATFORM.sendToClient(
+						new S2CSyncPersistantDataPacket(
+							otherPlayer.getUUID(), otherData
+						), 
+						player
+					);
+				}
+			}
+			
+			CompoundTag playerData = player.getPersistentData();
+			for (ServerPlayer otherPlayer : player.server.getPlayerList().getPlayers()) {
+				if (otherPlayer != player) {
+					Services.PLATFORM.sendToClient(
+						new S2CSyncPersistantDataPacket(
+							player.getUUID(), playerData
+						), 
+						otherPlayer
+					);
+				}
+			}
+		}
 	}
 
 	void setup(FMLCommonSetupEvent event) {
 		ConfigManager.loadConfig();
 		Config config = ConfigManager.getConfig();
+
+		PacketHandlerForge.registerPackets();
+		
 		if (!config.configData.serverSideOnly) {
 			PacketHandler.registerPackets();
 		}
@@ -87,6 +145,17 @@ public class StyledNicknamesForge {
 
 		static void forceNameTag(RenderNameTagEvent event) {
 			event.setResult(Event.Result.ALLOW);
+		}
+		
+		static void onRenderNameTag(RenderNameTagEvent event) {
+			if (event.getEntity() instanceof Player player) {
+				Component nickname = ClientNicknameHandler.getNickname(player.getUUID());
+				
+				if (nickname != null) {
+					event.setContent(nickname);
+					event.setResult(Event.Result.ALLOW);
+				}
+			}
 		}
 	}
 

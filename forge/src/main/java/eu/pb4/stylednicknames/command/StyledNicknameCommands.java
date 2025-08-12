@@ -64,13 +64,13 @@ public class StyledNicknameCommands {
             var node = dispatcher.register(
                     literal("nickname")
                             .requires(require("stylednicknames.use", 3).or((s) -> ConfigManager.getConfig().configData.allowByDefault))
-
+                            .executes(StyledNicknameCommands::showCurrentNickname)
                             .then(literal("set")
                                     .then(argument("nickname", StringArgumentType.greedyString()).suggests(PREVIOUS_NICKNAME_PROVIDER)
-                                            .executes(StyledNicknameCommands::change)
+                                            .executes(StyledNicknameCommands::changeSelf)
                                     )
                             )
-                            .then(literal("clear").executes(StyledNicknameCommands::reset))
+                            .then(literal("clear").executes(StyledNicknameCommands::resetSelf))
             );
 
             dispatcher.register(
@@ -90,6 +90,46 @@ public class StyledNicknameCommands {
 
     static Predicate<CommandSourceStack> require(String s,int defaultPerm) {
         return sourceStack -> sourceStack.hasPermission(defaultPerm);//Permissions.require("stylednicknames.change_others", 3)
+    }
+
+    private static int showCurrentNickname(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        Component currentNick = NickUtils.getStyledNickname(player);
+        if (currentNick != null) {
+            context.getSource().sendSuccess(() -> Component.literal("Your current nickname: ").append(currentNick), false);
+        } else {
+            context.getSource().sendSuccess(() -> Component.literal("You don't have a nickname set."), false);
+        }
+        return 0;
+    }
+
+    private static int changeSelf(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        var config = ConfigManager.getConfig();
+        var nickname = context.getArgument("nickname", String.class);
+        
+        if (config.configData.maxLength > 0 && nickname.length() > config.configData.maxLength) {
+            context.getSource().sendSuccess(() -> ConfigManager.getConfig().tooLongText, false);
+            return 1;
+        }
+        
+        MixinHooks.styledNicknames$set(player, nickname, false);
+        context.getSource().sendSuccess(() ->
+                Placeholders.parseText(ConfigManager.getConfig().changeText, Placeholders.PREDEFINED_PLACEHOLDER_PATTERN, NickUtils.placeholdersCommand(player)),
+                false);
+        return 0;
+    }
+
+    private static int resetSelf(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {
+        ServerPlayer player = context.getSource().getPlayerOrException();
+        MixinHooks.styledNicknames$set(player, null, false);
+        context.getSource().sendSuccess(() ->
+                Placeholders.parseText(ConfigManager.getConfig().resetText, Placeholders.PREDEFINED_PLACEHOLDER_PATTERN, Map.of(
+                        "nickname", player.getName(),
+                        "name", player.getName()
+                )),
+                false);
+        return 0;
     }
 
     private static int change(CommandContext<CommandSourceStack> context) throws CommandSyntaxException {

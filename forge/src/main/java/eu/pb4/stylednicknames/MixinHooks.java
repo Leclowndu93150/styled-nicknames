@@ -9,6 +9,7 @@ import eu.pb4.stylednicknames.platform.Services;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.server.level.ServerPlayer;
 
@@ -63,7 +64,17 @@ public class MixinHooks {
         }
         if (!config.configData.serverSideOnly) {
             CompoundTag persistentData = player.getPersistentData();
-            Services.PLATFORM.sendToClients(new S2CSyncPersistantDataPacket(player.getUUID(),persistentData), player.server.getPlayerList().getPlayers());
+            for (ServerPlayer otherPlayer : player.server.getPlayerList().getPlayers()) {
+                Services.PLATFORM.sendToClient(new S2CSyncPersistantDataPacket(player.getUUID(), persistentData), otherPlayer);
+            }
+        }
+
+        Component styledNick = NickUtils.getStyledNickname(player);
+        eu.pb4.stylednicknames.network.NicknameUpdatePacket nicknamePacket = 
+            new eu.pb4.stylednicknames.network.NicknameUpdatePacket(player.getUUID(), styledNick);
+        
+        for (ServerPlayer otherPlayer : player.server.getPlayerList().getPlayers()) {
+            eu.pb4.stylednicknames.PacketHandlerForge.sendToClient(nicknamePacket, otherPlayer);
         }
     }
 }
